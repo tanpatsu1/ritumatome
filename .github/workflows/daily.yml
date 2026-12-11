@@ -40,6 +40,13 @@ jobs:
               -pass env:VIEW_PASSWORD
           fi
 
+      - name: 差分通知の基準を一時保存
+        run: |
+          if [ -f notifications.json ]; then
+            umask 077
+            cp notifications.json "$RUNNER_TEMP/dot-notifications-before.json"
+          fi
+
       - name: ポータル巡回・要約
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -76,11 +83,22 @@ jobs:
             -d docs
           rm -f index.html .staticrypt.json
 
+      - name: トム向けの差分を暗号化
+        env:
+          DOT_RUN: ${{ github.run_id }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/dot-notifications-before.json"' EXIT
+          python -m pip install cryptography==50.0.0
+          python dot_bridge/export.py \
+            --before "$RUNNER_TEMP/dot-notifications-before.json" \
+            --after notifications.json --dest dot-feed.enc.json \
+            --public dot_bridge/recipient.pub.pem --run-id "$DOT_RUN"
+
       - name: 結果をコミット
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add notifications.json.enc docs/index.html
+          git add notifications.json.enc docs/index.html dot-feed.enc.json
           if git diff --cached --quiet; then
             echo "変更なし(新着なし)"
           else
